@@ -1,0 +1,136 @@
+--// SETTINGS
+local MaxSpeed = 300
+
+--// SERVICES
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+--// STATE
+local Enabled = false
+local RunningThread
+
+--// CHARACTER
+local function getCharacter()
+    if not LocalPlayer.Character then
+        LocalPlayer.CharacterAdded:Wait()
+    end
+    return LocalPlayer.Character
+end
+
+local function getRoot()
+    return getCharacter():WaitForChild("HumanoidRootPart")
+end
+
+--// SORT BY DISTANCE
+local function DistanceFromPlrSort(list)
+    local root = getRoot()
+    table.sort(list, function(a, b)
+        return (root.Position - a.Position).Magnitude <
+               (root.Position - b.Position).Magnitude
+    end)
+end
+
+--// CHESTS
+local UncheckedChests = {}
+local FirstRun = true
+
+local function getChestsSorted()
+    if FirstRun then
+        FirstRun = false
+        for _, obj in pairs(game:GetDescendants()) do
+            if obj:IsA("Part") and obj.Name:find("Chest") then
+                table.insert(UncheckedChests, obj)
+            end
+        end
+    end
+
+    local valid = {}
+    for _, chest in pairs(UncheckedChests) do
+        if chest:FindFirstChild("TouchInterest") then
+            table.insert(valid, chest)
+        end
+    end
+
+    DistanceFromPlrSort(valid)
+    return valid
+end
+
+--// NOCLIP
+local function setNoclip(state)
+    for _, v in pairs(getCharacter():GetChildren()) do
+        if v:IsA("BasePart") then
+            v.CanCollide = not state
+        end
+    end
+end
+
+--// TELEPORT
+local function TeleportTo(part, speed)
+    if not Enabled or not part then return end
+    speed = speed or MaxSpeed
+
+    local root = getRoot()
+    setNoclip(true)
+
+    while Enabled and (root.Position - part.Position).Magnitude > 1 do
+        local dt = task.wait()
+        local dir = (part.Position - root.Position).Unit
+        root.CFrame += dir * speed * dt
+    end
+
+    setNoclip(false)
+end
+
+--// MAIN LOOP
+local function main()
+    while Enabled do
+        local chests = getChestsSorted()
+        if chests[1] then
+            TeleportTo(chests[1])
+        end
+        task.wait(0.2)
+    end
+end
+
+--// GUI
+local gui = Instance.new("ScreenGui")
+gui.ResetOnSpawn = false
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+--// Main Button (toggle)
+local toggleButton = Instance.new("TextButton")
+toggleButton.Size = UDim2.fromOffset(160, 50)
+toggleButton.Position = UDim2.fromScale(0.8, 0.1)
+toggleButton.AnchorPoint = Vector2.new(0.5, 0.5)
+toggleButton.Text = "Dynamic chest: OFF"
+toggleButton.BackgroundColor3 = Color3.fromRGB(40,40,40)
+toggleButton.TextColor3 = Color3.new(1,1,1)
+toggleButton.TextScaled = true
+toggleButton.Parent = gui
+
+--// Close Button (left side)
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.fromOffset(40, 40)
+closeButton.Position = UDim2.fromScale(0.05, 0.1)
+closeButton.AnchorPoint = Vector2.new(0.5, 0.5)
+closeButton.Text = "X"
+closeButton.BackgroundColor3 = Color3.fromRGB(200,50,50)
+closeButton.TextColor3 = Color3.new(1,1,1)
+closeButton.TextScaled = true
+closeButton.Parent = gui
+
+--// TOGGLE FUNCTION
+toggleButton.MouseButton1Click:Connect(function()
+    Enabled = not Enabled
+    toggleButton.Text = Enabled and "Dynamic chest: ON" or "Dynamic chest: OFF"
+
+    if Enabled and (not RunningThread or not task.wait) then
+        RunningThread = task.spawn(main)
+    end
+end)
+
+--// CLOSE FUNCTION
+closeButton.MouseButton1Click:Connect(function()
+    Enabled = false
+    gui:Destroy()
+end)
